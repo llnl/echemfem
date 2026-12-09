@@ -245,10 +245,14 @@ class EchemSolver(ABC):
             print = PETSc.Sys.Print
             print("Using spherical coordinates")
             # Spherical coordinates with azimuthal symmetry (2D mesh).
-            if _mesh_topological_dimension(mesh) != 2:
+            if _mesh_topological_dimension(mesh) == 1:
+                r, = SpatialCoordinate(mesh)
+                theta = None
+            elif _mesh_topological_dimension(mesh) == 2:
+                r, theta = SpatialCoordinate(mesh)
+            else:
                 raise NotImplementedError(
-                    'Spherical coordinates require a 2D mesh')
-            r, theta = SpatialCoordinate(mesh)
+                    'Spherical coordinates require a 1D or 2D mesh')
             self.radius = r
             self.polar_angle = theta
             # Facets on the origin have zero physical area. Guard inverse
@@ -462,7 +466,7 @@ class EchemSolver(ABC):
         there.
         """
         gradient = grad(field)
-        if self.coordinates == "spherical":
+        if self.coordinates == "spherical" and self.polar_angle is not None:
             return as_vector((gradient[0], self.inverse_radius * gradient[1]))
         return gradient
 
@@ -482,6 +486,8 @@ class EchemSolver(ABC):
         gradient = zero((2, 2)) if is_cellwise_constant(field) else grad(field)
         if self.coordinates == "cylindrical":
             return gradient[0, 0] + self.inverse_radius * field[0] + gradient[1, 1]
+        if self.polar_angle is None:
+            return gradient[0, 0] + 2 * self.inverse_radius * field[0]
         sine = sin(self.polar_angle)
         cotangent = conditional(gt(sine, 0), cos(self.polar_angle) / sine, 0)
         return (gradient[0, 0] + 2 * self.inverse_radius * field[0]
@@ -490,7 +496,7 @@ class EchemSolver(ABC):
     def facet_normal(self, mesh=None):
         """Physical unit normal for a facet in the coordinate mesh."""
         normal = FacetNormal(self.mesh if mesh is None else mesh)
-        if self.coordinates == "spherical":
+        if self.coordinates == "spherical" and self.polar_angle is not None:
             transformed = as_vector((self.radius * normal[0], normal[1]))
             length = sqrt(inner(transformed, transformed))
             return conditional(gt(length, 0), transformed / length, normal)
@@ -501,6 +507,8 @@ class EchemSolver(ABC):
         mesh = self.mesh if mesh is None else mesh
         thickness = CellVolume(mesh) / FacetArea(mesh)
         if self.coordinates == "spherical":
+            if self.polar_angle is None:
+                return thickness
             normal = FacetNormal(mesh)
             scale = sqrt(normal[0]**2 + (self.inverse_radius * normal[1])**2)
             # The radial normal has scale one even at the collapsed origin.
@@ -512,7 +520,7 @@ class EchemSolver(ABC):
         """Convert a coordinate cell length to length along physical flow."""
         if base_size is None:
             base_size = sqrt(2) * CellVolume(mesh) / CellDiameter(mesh)
-        if self.coordinates == "spherical":
+        if self.coordinates == "spherical" and self.polar_angle is not None:
             coordinate_velocity = as_vector((velocity[0], self.inverse_radius * velocity[1]))
             coordinate_speed_squared = inner(coordinate_velocity, coordinate_velocity)
             scale = conditional(gt(coordinate_speed_squared, 0),

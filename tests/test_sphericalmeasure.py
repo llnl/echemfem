@@ -39,6 +39,12 @@ def measure(mesh, integral_type):
                             metadata={"quadrature_degree": 24})
 
 
+def radial_measure(mesh, integral_type):
+    r = SpatialCoordinate(mesh)[0]
+    return SphericalMeasure(r, None, integral_type, domain=mesh,
+                            metadata={"quadrature_degree": 24})
+
+
 def angular_factor():
     theta0, theta1 = POLAR_RANGE
     return math.cos(theta0) - math.cos(theta1)
@@ -117,3 +123,30 @@ def test_polar_surface_area_is_zero(marker):
     mesh = RectangleMesh(2, 2, 1., math.pi, quadrilateral=True)
     mesh.coordinates.dat.data[:, 0] += 1.
     assert abs(assemble(1 * measure(mesh, "exterior_facet")(marker))) < 1e-12
+
+
+@pytest.fixture(scope="module")
+def radial_shell():
+    r0, r1 = RADIAL_RANGE
+    mesh = IntervalMesh(2, r0, r1)
+    return mesh
+
+
+def test_radial_volume(radial_shell):
+    r0, r1 = RADIAL_RANGE
+    expected = (r1**3 - r0**3) / 3
+    assert assemble(1 * radial_measure(radial_shell, "cell")) == pytest.approx(expected,
+                                                                               abs=1e-12)
+
+
+@pytest.mark.parametrize("marker,radius", ((1, .5), (2, 2.)))
+def test_radial_boundary_surface_area(radial_shell, marker, radius):
+    assert assemble(1 * radial_measure(radial_shell, "exterior_facet")(marker)) == pytest.approx(
+        radius**2, abs=1e-12)
+
+
+def test_radial_interior_surface_area(radial_shell):
+    r0, r1 = RADIAL_RANGE
+    midpoint = (r0 + r1) / 2
+    assert assemble(1 * radial_measure(radial_shell, "interior_facet")) == pytest.approx(
+        midpoint**2, abs=1e-12)

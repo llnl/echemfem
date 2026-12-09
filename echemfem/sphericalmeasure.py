@@ -13,12 +13,19 @@ class SphericalMeasure(_WeightedMeasure):
     use the physical volume and surface Jacobians respectively.
     """
 
-    def __init__(self, radius, polar_angle, *args, **kwargs):
+    def __init__(self, radius, polar_angle=None, *args, **kwargs):
         self.radius = radius
         self.polar_angle = polar_angle
         super().__init__(*args, **kwargs)
         integral_type = self.integral_type()
-        if integral_type == "cell":
+        if polar_angle is None:
+            if (integral_type == "cell"
+                    or integral_type.startswith(("exterior_facet", "interior_facet"))):
+                self.jacobian = radius**2
+            else:
+                raise NotImplementedError(
+                    f"Spherical integration is not implemented for {integral_type} measures.")
+        elif integral_type == "cell":
             self.jacobian = radius**2 * sin(polar_angle)
         elif integral_type.startswith(("exterior_facet", "interior_facet")):
             domain = self.ufl_domain()
